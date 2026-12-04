@@ -1,5 +1,5 @@
 # supply-chain-demand-forecasting
-## FINAL MODEL COMPARISON
+## FINAL DEMAND AND CUSTOMER COMPARISON
 
 In this project, product demand was forecasted across three different time horizons:
 
@@ -89,6 +89,57 @@ Rather than using the same model for every forecast horizon, a model appropriate
 **Daily → LightGBM**  
 **Weekly → Naive**  
 **Monthly → Random Forest**
+
+## Best Customer Prediction PART
+
+### Objective
+In addition to product-level demand forecasting, a customer-level model was
+built to identify the "best customers" — those most likely to be both
+frequent buyers and high spenders in the following month. A combined
+**customer value score** (0.5 × normalized monthly spend + 0.5 × normalized
+monthly order count) was used as the prediction target, following the same
+leakage-safe methodology as the demand models (chronological
+Train/Validation/Test split, `shift(-1)` for the target, no future
+information in lag/rolling features).
+
+### Model Selection
+Naive, Random Forest, HistGradientBoosting, XGBoost, and LightGBM were
+compared on validation data. All tree-based models outperformed the Naive
+baseline on RMSE, unlike in the weekly/monthly demand models. **XGBoost**
+was selected as the final model based on a balance of MAE and RMSE.
+
+**Final Test Performance:**
+
+| Model | MAE | RMSE |
+|---|---:|---:|
+| Naive | 0.0355 | 0.0875 |
+| **XGBoost (tuned)** | 0.0368 | **0.0621** |
+
+XGBoost was preferred over Naive despite a marginally higher MAE, because
+RMSE — which better reflects the ability to catch large swings in customer
+behavior — improved by ~29%. For a ranking/targeting use case, capturing
+large positive or negative changes in customer value matters more than
+minimizing average error on typical, low-activity customers.
+
+### Key Finding: Class Imbalance in Customer Activity
+Analysis of the test set revealed that **90.3% of customer-month rows have
+a true value of zero** — i.e., in most months, most customers make no
+purchase at all. This sparsity has two consequences:
+
+1. The regression model tends to predict small positive values even for
+   customers with no actual activity, since this minimizes average error
+   under a heavily zero-inflated target.
+2. Feature importance shows the model relies heavily on long-term average
+   behavior (`score_mean12` + `score_mean6` ≈ 49% of total importance).
+   As a result, customers who were historically strong but became inactive
+   toward the end of the observed period tend to be **overestimated**,
+   while recently active customers with shorter history may be
+   **underweighted**.
+
+This was confirmed directly: averaging predictions across all 5 test
+months, 14 of the top 20 predicted customers had an actual average score
+of 0.000 despite being observed in all 5 months — indicating the model is
+picking up historical strength rather than current activity in these cases.
 
 The goal of this approach is not to select the most complex model, but to use the model that provides a meaningful improvement over the baseline for each horizon or demonstrates more reliable test performance.
 
